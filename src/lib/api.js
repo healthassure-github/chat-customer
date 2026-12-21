@@ -32,17 +32,6 @@ export async function getGuestToken() {
   return requestJson("/auth/guest-token", { method: "POST" });
 }
 
-export async function getAgentToken({ agentId, role = "agent", canManageSettings = false } = {}) {
-  return requestJson("/auth/agent-token", {
-    method: "POST",
-    body: {
-      agent_id: agentId,
-      role,
-      can_manage_settings: canManageSettings
-    }
-  });
-}
-
 export async function startConversation({
   idToken,
   type,

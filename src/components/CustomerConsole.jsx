@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   collection,
   doc,
@@ -10,7 +10,6 @@ import {
 } from "firebase/firestore";
 import { signInWithCustomToken, signOut } from "firebase/auth";
 import {
-  getAgentToken,
   getArchivedConversationByAppointment,
   getGuestToken,
   markConversationRead,
@@ -142,15 +141,6 @@ const randomId = () => {
   return `msg_${Math.random().toString(36).slice(2)}`;
 };
 
-const readStoredUserId = () => {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage.getItem("user_id");
-  } catch {
-    return null;
-  }
-};
-
 const isNearBottom = (element, threshold = 48) => {
   if (!element) return true;
   return (
@@ -161,15 +151,25 @@ const isNearBottom = (element, threshold = 48) => {
 export default function CustomerConsole({
   authUser,
   authReady,
+  authError,
   sessionRole,
   setSessionRole,
   conversationIdProp,
   chatType,
   appointmentIdProp,
   customerId,
+  getChatToken,
+  authSessionKey,
   onConversationIdChange
 }) {
-  const sessionStorageRef = getSessionStorage();
+  const signedIn = typeof getChatToken === "function";
+  const accountScope = signedIn && (authSessionKey || customerId);
+  const browserStorage = !signedIn || accountScope ? getSessionStorage() : null;
+  const sessionStorageRef = useMemo(() => browserStorage && (accountScope ? {
+    getItem: (key) => browserStorage.getItem(`${key}:${accountScope}`),
+    setItem: (key, value) => browserStorage.setItem(`${key}:${accountScope}`, value),
+    removeItem: (key) => browserStorage.removeItem(`${key}:${accountScope}`)
+  } : browserStorage), [browserStorage, accountScope]);
   const customerMode = chatType === "doctor" ? "doctor" : "support";
   const [appointmentId, setAppointmentId] = useState(appointmentIdProp || "");
   const resolveStoredConversationId = (mode, apptId) => {
@@ -216,10 +216,9 @@ export default function CustomerConsole({
   const lastMessageCountRef = useRef(0);
   const lastReadMessageIdRef = useRef(null);
   const readReceiptTimerRef = useRef(null);
-  const [storedUserId, setStoredUserId] = useState(() => readStoredUserId() || "");
   const [isDarkMode, setIsDarkMode] = useState(readInitialTheme);
-  const effectiveUserId = customerId ? String(customerId) : storedUserId || readStoredUserId() || "";
   const autoConnectAttempted = useRef(false);
+  const mountedRef = useRef(true);
   const prevAppointmentIdRef = useRef(appointmentIdProp || "");
   const isArchivedView = Boolean(archivedConversation);
   const displayConversation = archivedConversation || conversation;
@@ -466,13 +465,8 @@ export default function CustomerConsole({
   }, []);
 
   useEffect(() => {
-    const handleStorage = (event) => {
-      if (!event || event.key === "user_id") {
-        setStoredUserId(readStoredUserId() || "");
-      }
-    };
-    window.addEventListener("storage", handleStorage);
-    return () => window.removeEventListener("storage", handleStorage);
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
   }, []);
 
   useEffect(() => {
@@ -672,19 +666,18 @@ export default function CustomerConsole({
     setStatus("connecting");
     try {
       if (authUser && sessionRole === "customer") {
-        try {
-          const tokenResult = await authUser.getIdTokenResult(true);
-          if (tokenResult?.claims?.role === "customer") {
-            setStatus("ready");
-            return;
-          }
-        } catch { }
+        setStatus("ready");
+        return;
       }
-      const payload = effectiveUserId
-        ? await getAgentToken({ agentId: effectiveUserId, role: "customer" })
-        : await getGuestToken();
-      await signInWithCustomToken(auth, payload.token);
-      setSessionRole("customer");
+      if (!signedIn && (customerId || customerMode === "doctor")) {
+        throw new Error("Sign in to your account to open this chat.");
+      }
+      const token = signedIn ? await getChatToken() : (await getGuestToken()).token;
+      if (typeof token !== "string" || !token.trim()) {
+        throw new Error("The host app did not return a chat token.");
+      }
+      if (!mountedRef.current) return;
+      await signInWithCustomToken(auth, token);
       setStatus("ready");
     } catch (err) {
       setError(err.message);
@@ -829,7 +822,7 @@ export default function CustomerConsole({
     if (autoConnectAttempted.current) return;
     autoConnectAttempted.current = true;
     handleConnect();
-  }, [authReady, authUser, sessionRole, storedUserId]);
+  }, [authReady, authUser, sessionRole, getChatToken, customerMode, customerId]);
 
   const setTypingStatus = async (isTyping) => {
     if (!typingChannelKey || !authUser || sessionRole !== "customer") return;
@@ -997,7 +990,7 @@ export default function CustomerConsole({
     }
   };
 
-  const isCustomerSession = sessionRole === "customer";
+  const isCustomerSession = Boolean(authUser) && sessionRole === "customer";
 
   return (
     <div
@@ -1042,7 +1035,7 @@ export default function CustomerConsole({
                 </span>
               </div>
               <p className="text-xxs text-slate-500">
-                {effectiveUserId
+                {getChatToken
                   ? "Logged-in user detected. Connecting as customer."
                   : "Guest session auto-connects via /auth/guest-token."}
               </p>
@@ -1274,7 +1267,7 @@ export default function CustomerConsole({
         {status === "connecting" && (
           <p className="text-xs text-slate-500">Connecting...</p>
         )}
-        {error && <p className="text-sm font-semibold text-rose-600">{error}</p>}
+        {(error || authError) && <p className="text-sm font-semibold text-rose-600">{error || authError}</p>}
       </div>
 
       <div className="h-2 w-full" />

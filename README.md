@@ -45,6 +45,21 @@ export default function ChatPage() {
 - empty => support chat
 - set => doctor/appointment chat
 
+### Sign-in
+
+Guest support connects automatically when `getChatToken`, `appointmentId`, and
+`customerId` are omitted. Appointment chat and signed-in support use an async
+`getChatToken` prop that returns a Firebase custom token string from the host's
+authenticated chat exchange. For the HealthAssure exchange, send the host access
+token as a bearer credential to `POST /auth/agent-token` with `{"role":"customer"}`
+and return the response's `token`.
+
+`customerId` is optional and checks the returned Firebase UID when present.
+It does not authenticate the user. Set `authSessionKey` to a stable, non-secret
+account/session identifier and change it when the active account or login
+session changes. Remove the callback on logout. Keep the widget mounted once
+per page, since the package shares Firebase and API clients.
+
 ## Build
 
 ```bash

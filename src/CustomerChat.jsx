@@ -1,16 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { onAuthStateChanged } from "firebase/auth";
+import { onIdTokenChanged, signOut } from "firebase/auth";
 import CustomerConsole from "./components/CustomerConsole";
 import { configureApiClient } from "./lib/api";
 import { configureFirebase } from "./lib/firebase";
 import { ToastProvider } from "./ui/ToastContext";
-
-const SESSION_ROLE_KEY = "ha_chat_customer_session_role";
-
-const getSessionStorage = () => {
-  if (typeof window === "undefined") return null;
-  return window.sessionStorage;
-};
 
 const normalizeApiBaseUrl = (value = "") => String(value || "").trim().replace(/\/$/, "");
 
@@ -20,16 +13,41 @@ export default function CustomerChat({
   appointmentId = "",
   conversationId = "",
   customerId = "",
+  getChatToken,
+  authSessionKey = "",
   chatType = "",
   onConversationIdChange,
   className = ""
 }) {
-  const sessionStorageRef = getSessionStorage();
+  return (
+    <CustomerChatSession
+      key={JSON.stringify([Boolean(getChatToken), customerId, authSessionKey, apiBaseUrl, firebaseConfig])}
+      apiBaseUrl={apiBaseUrl}
+      firebaseConfig={firebaseConfig}
+      appointmentId={appointmentId}
+      conversationId={conversationId}
+      customerId={customerId}
+      getChatToken={getChatToken}
+      authSessionKey={authSessionKey}
+      chatType={chatType}
+      onConversationIdChange={onConversationIdChange}
+      className={className}
+    />
+  );
+}
+
+function CustomerChatSession({
+  apiBaseUrl, firebaseConfig, appointmentId, conversationId, customerId,
+  getChatToken, authSessionKey, chatType, onConversationIdChange, className
+}) {
   const [authUser, setAuthUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
-  const [sessionRole, setSessionRole] = useState(
-    () => sessionStorageRef?.getItem(SESSION_ROLE_KEY) || null
-  );
+  const [sessionRole, setSessionRole] = useState(null);
+  const [authError, setAuthError] = useState("");
+  const [consoleRevision, setConsoleRevision] = useState(0);
+  const signedIn = typeof getChatToken === "function";
+  const mode = chatType || (appointmentId ? "doctor" : "support");
+  const needsLogin = !signedIn && (mode === "doctor" || Boolean(customerId));
 
   const normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
   useEffect(() => {
@@ -47,28 +65,71 @@ export default function CustomerChat({
 
   useEffect(() => {
     setAuthReady(false);
-    if (!firebaseClients.auth) {
+    const auth = firebaseClients.auth;
+    if (!auth) {
       setAuthUser(null);
       setAuthReady(true);
       return undefined;
     }
-    const unsubscribe = onAuthStateChanged(firebaseClients.auth, (user) => {
-      setAuthUser(user);
+    let disposed = false;
+    let initial = true;
+    let timer;
+    let revision = 0;
+    const unsubscribe = onIdTokenChanged(auth, async (user) => {
+      const event = ++revision;
+      clearTimeout(timer);
+      if (initial) {
+        initial = false;
+        if (user && (signedIn || needsLogin || !user.uid.startsWith("guest_"))) {
+          try {
+            await signOut(auth);
+          } catch {
+            if (!disposed) setAuthError("Unable to restore the chat session.");
+          }
+          return;
+        }
+      }
+      let claims;
+      try {
+        claims = user ? (await user.getIdTokenResult()).claims : null;
+      } catch {
+        claims = null;
+      }
+      if (disposed || event !== revision || auth.currentUser !== user) return;
+      const expiry = claims?.host_session_expires_at;
+      const valid = claims?.role === "customer" && (signedIn
+        ? claims.guest !== true && Boolean(claims.host_user_id) &&
+          (!customerId || user.uid === String(customerId)) &&
+          Number.isSafeInteger(expiry) && expiry * 1000 > Date.now()
+        : !needsLogin && claims.guest === true && /^guest_[a-f0-9]{32}$/.test(user.uid));
+      if (user && !valid) {
+        setAuthUser(null);
+        setSessionRole(null);
+        setAuthError("The chat session does not match the current account.");
+        await signOut(auth).catch(() => {});
+        return;
+      }
+      if (valid && signedIn) {
+        timer = setTimeout(() => {
+          if (disposed || auth.currentUser !== user) return;
+          setAuthUser(null);
+          setSessionRole(null);
+          setAuthError("Your login session expired. Sign in again to reconnect.");
+          setConsoleRevision((value) => value + 1);
+          signOut(auth).catch(() => {});
+        }, expiry * 1000 - Date.now());
+      }
+      setAuthUser(valid ? user : null);
+      setSessionRole(valid ? "customer" : null);
       setAuthReady(true);
     });
-    return () => unsubscribe();
-  }, [firebaseClients.auth]);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [firebaseClients.auth, signedIn, needsLogin, customerId]);
 
-  useEffect(() => {
-    if (!sessionStorageRef) return;
-    if (sessionRole) {
-      sessionStorageRef.setItem(SESSION_ROLE_KEY, sessionRole);
-    } else {
-      sessionStorageRef.removeItem(SESSION_ROLE_KEY);
-    }
-  }, [sessionRole, sessionStorageRef]);
-
-  const mode = chatType || (appointmentId ? "doctor" : "support");
   const firebaseMissing = !firebaseClients.hasConfig;
   const apiMissing = !normalizedApiBaseUrl;
 
@@ -90,14 +151,18 @@ export default function CustomerChat({
     <ToastProvider>
       <div className={`ha-chat-customer-root h-full w-full ${className}`.trim()}>
         <CustomerConsole
+          key={consoleRevision}
           authUser={authUser}
           authReady={authReady}
+          authError={authError}
           sessionRole={sessionRole}
           setSessionRole={setSessionRole}
           conversationIdProp={conversationId || ""}
           chatType={mode}
           appointmentIdProp={appointmentId || ""}
           customerId={customerId || ""}
+          getChatToken={getChatToken}
+          authSessionKey={authSessionKey}
           onConversationIdChange={onConversationIdChange}
         />
       </div>
