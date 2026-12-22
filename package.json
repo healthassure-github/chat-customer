@@ -23,6 +23,7 @@
     "clean": "rm -rf dist",
     "build:js": "vite build",
     "build": "npm run clean && npm run build:js",
+    "prepare": "npm run build",
     "prepublishOnly": "npm run build",
     "pack:local": "npm run build && npm pack",
     "pack:dry": "npm run build && npm pack --dry-run"
