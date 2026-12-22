@@ -197,6 +197,8 @@ export default function CustomerConsole({
   const [messages, setMessages] = useState([]);
   const [archivedConversation, setArchivedConversation] = useState(null);
   const [archivedMessages, setArchivedMessages] = useState([]);
+  const [liveSubscriptionRevision, setLiveSubscriptionRevision] = useState(0);
+  const appointmentReopenInFlight = useRef(false);
   const archivedFetchRef = useRef("");
   const [pendingAttachments, setPendingAttachments] = useState([]);
   const pendingAttachmentsRef = useRef([]);
@@ -675,7 +677,7 @@ export default function CustomerConsole({
         }
       }
     };
-  }, [authUser, conversationId, sessionRole, customerMode, appointmentId]);
+  }, [authUser, conversationId, sessionRole, customerMode, appointmentId, liveSubscriptionRevision]);
 
   const handleConnect = async () => {
     setError(null);
@@ -910,6 +912,7 @@ export default function CustomerConsole({
   };
 
   const handleSend = async () => {
+    if (appointmentReopenInFlight.current) return;
     if (!authUser || sessionRole !== "customer") {
       setError("Sign in as a customer to send messages.");
       return;
@@ -922,6 +925,9 @@ export default function CustomerConsole({
       return;
     }
 
+    const reopeningAppointment =
+      customerMode === "doctor" && (isArchivedView || conversation?.status === "closed");
+    appointmentReopenInFlight.current = reopeningAppointment;
     setError(null);
     setDraft("");
     setIsUploading(hasAttachments);
@@ -929,12 +935,10 @@ export default function CustomerConsole({
     let messageSent = false;
     try {
       const idToken = await authUser.getIdToken();
-      const shouldStartNew =
-        !conversationId ||
-        (conversation?.status === "closed" && customerMode === "support") ||
-        (conversation?.status === "closed" && customerMode === "doctor");
+      const shouldStartOrReopen = !conversationId || reopeningAppointment ||
+        (conversation?.status === "closed" && customerMode === "support");
 
-      if (shouldStartNew) {
+      if (shouldStartOrReopen) {
         const response = await startConversation({
           idToken,
           type: customerMode,
@@ -945,6 +949,10 @@ export default function CustomerConsole({
         });
 
         setConversationId(response.conversationId);
+        if (reopeningAppointment && response.conversationId === conversationId) {
+          // Archiving tears down the listeners; rehydrating keeps the document ID.
+          setLiveSubscriptionRevision((revision) => revision + 1);
+        }
 
         if (customerMode === "doctor" || hasAttachments) {
           const messageRef = doc(
@@ -1000,10 +1008,10 @@ export default function CustomerConsole({
       clearPendingAttachments();
       await setTypingStatus(false);
     } catch (err) {
-      if (customerMode === "support" && messageSent) return;
+      if ((customerMode === "support" || reopeningAppointment) && messageSent) return;
       setError(err.message);
       if (messageText) {
-        if (customerMode === "support") {
+        if (customerMode === "support" || reopeningAppointment) {
           setDraft((current) => current || draft);
         } else {
           setDraft(messageText);
@@ -1013,6 +1021,7 @@ export default function CustomerConsole({
         showToast({ type: "error", title: "Couldn't send your message." });
       }
     } finally {
+      appointmentReopenInFlight.current = false;
       setIsUploading(false);
     }
   };
