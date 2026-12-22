@@ -29,6 +29,7 @@ import { Spacer } from "../ui/Spacer";
 import Badge from "../ui/Badge";
 import { Card } from "../ui/Card";
 import { ThemeToggleCompact } from "../ui/ThemeToggleCompact";
+import { useToast } from "../ui/ToastContext";
 import {
   AttachmentList,
   PendingAttachmentList,
@@ -162,6 +163,7 @@ export default function CustomerConsole({
   authSessionKey,
   onConversationIdChange
 }) {
+  const { showToast } = useToast();
   const signedIn = typeof getChatToken === "function";
   const accountScope = signedIn && (authSessionKey || customerId);
   const browserStorage = !signedIn || accountScope ? getSessionStorage() : null;
@@ -211,6 +213,7 @@ export default function CustomerConsole({
   const activeConversationIdRef = useRef("");
   const liveUnsubscribersRef = useRef({ conversation: null, messages: null });
   const closingConversationRef = useRef(false);
+  const lastNotifiedClosureRef = useRef("");
   const recentlyClosedRef = useRef({ id: "", at: 0 });
   const [unreadCount, setUnreadCount] = useState(0);
   const lastMessageCountRef = useRef(0);
@@ -580,6 +583,19 @@ export default function CustomerConsole({
 
         const nextConversation = { id: snap.id, ...snap.data() };
         if (nextConversation.status === "closed") {
+          if (
+            customerMode === "support" &&
+            !snap.metadata.fromCache &&
+            !snap.metadata.hasPendingWrites &&
+            !closingConversationRef.current &&
+            lastNotifiedClosureRef.current !== conversationId
+          ) {
+            lastNotifiedClosureRef.current = conversationId;
+            showToast({
+              title: "This chat has ended.",
+              subtitle: "You can start a new one."
+            });
+          }
           setConversation(nextConversation);
           transitionToClosedState();
           return;
@@ -910,6 +926,7 @@ export default function CustomerConsole({
     setDraft("");
     setIsUploading(hasAttachments);
 
+    let messageSent = false;
     try {
       const idToken = await authUser.getIdToken();
       const shouldStartNew =
@@ -952,6 +969,7 @@ export default function CustomerConsole({
           }
           await setDoc(messageRef, payload);
         }
+        messageSent = true;
         clearPendingAttachments();
         await setTypingStatus(false);
         return;
@@ -978,12 +996,21 @@ export default function CustomerConsole({
         payload.attachments = attachments;
       }
       await setDoc(messageRef, payload);
+      messageSent = true;
       clearPendingAttachments();
       await setTypingStatus(false);
     } catch (err) {
+      if (customerMode === "support" && messageSent) return;
       setError(err.message);
       if (messageText) {
-        setDraft(messageText);
+        if (customerMode === "support") {
+          setDraft((current) => current || draft);
+        } else {
+          setDraft(messageText);
+        }
+      }
+      if (customerMode === "support" && mountedRef.current) {
+        showToast({ type: "error", title: "Couldn't send your message." });
       }
     } finally {
       setIsUploading(false);

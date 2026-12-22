@@ -20,7 +20,11 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed right-3 top-3 z-[9999] flex w-[320px] max-w-[95vw] flex-col gap-2">
+      <div
+        role="status"
+        aria-relevant="additions"
+        className="pointer-events-none fixed right-3 top-3 z-[9999] flex w-[320px] max-w-[95vw] flex-col gap-2 font-sans"
+      >
         {toasts.map((toast) => (
           <div
             key={toast.id}
