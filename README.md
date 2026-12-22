@@ -90,3 +90,30 @@ npm i /absolute/path/to/ha-chat-customer-0.1.0.tgz
 ```bash
 npm i github:healthassure-github/chat-customer#main
 ```
+
+## Local toast smoke test
+
+With Node.js 22+, Firebase CLI, and Java 21 installed, run this from the
+package directory:
+
+```bash
+bash smoke/run.sh
+```
+
+The runner builds a tarball and installs it in a temporary React app. Open
+`http://127.0.0.1:5194/` after the fixture starts. All chat traffic stays on
+loopback against the `demo-chat-package-smoke` Firebase emulators. The fixture
+does not use HealthAssure accounts, credentials, or patient data.
+
+1. Send `Synthetic failed draft`. The fixture rejects the first attempt. Check
+   that the failure toast and inline error appear and that the draft is intact.
+   Send again without typing: the message should appear once, with no success
+   toast.
+2. Click **Fixture agent close**. Expect one "This chat has ended." toast,
+   no Firestore assertion, and the option to start a new chat.
+3. Let the toast disappear. Send a new message and check that **Fixture
+   conversation** shows a different ID. Click **Fixture remove without
+   closure**. The thread should clear with no "chat ended" toast.
+
+Stop the runner with Ctrl-C. This is a widget smoke test, not a check of
+production access rules or backend archiving.

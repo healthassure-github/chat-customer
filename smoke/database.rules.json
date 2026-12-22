@@ -1,0 +1,12 @@
+{
+  "rules": {
+    "typing": {
+      "$conversationId": {
+        ".read": "auth != null && auth.token.guest == true && auth.token.role == 'customer'",
+        "$uid": {
+          ".write": "auth != null && auth.token.guest == true && auth.token.role == 'customer' && auth.uid == $uid"
+        }
+      }
+    }
+  }
+}

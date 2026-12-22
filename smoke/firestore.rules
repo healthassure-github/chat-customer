@@ -1,0 +1,19 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(data) {
+      return request.auth != null
+        && request.auth.token.guest == true
+        && request.auth.token.role == 'customer'
+        && data.type == 'support'
+        && data.customer_id == request.auth.uid;
+    }
+
+    match /conversations/{id} {
+      allow get: if isOwner(resource.data);
+      match /messages/{messageId} {
+        allow read: if isOwner(get(/databases/$(database)/documents/conversations/$(id)).data);
+      }
+    }
+  }
+}
