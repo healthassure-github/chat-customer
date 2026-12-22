@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import PrivateAttachment from "./PrivateAttachment.jsx";
 
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
@@ -37,17 +38,30 @@ const getAttachmentKind = (attachment) => {
   return "document";
 };
 
-export function AttachmentList({ attachments = [], className = "" }) {
+export function AttachmentList({ attachments = [], className = "", access }) {
   if (!attachments?.length) return null;
   return (
     <div className={clsx("flex flex-col gap-2", className)}>
       {attachments.map((attachment, index) => {
         const kind = getAttachmentKind(attachment);
         const label = attachment.file_name || `Attachment ${index + 1}`;
-        const downloadUrl = attachment.download_url || "";
         const sizeLabel = formatBytes(attachment.bytes || 0);
         const metaLabel = [label, sizeLabel].filter(Boolean).join(" · ");
 
+        if (access) {
+          return (
+            <PrivateAttachment
+              key={`${label}-${index}`}
+              attachment={attachment}
+              access={access}
+              label={label}
+              metaLabel={metaLabel}
+              sizeLabel={sizeLabel}
+            />
+          );
+        }
+
+        const downloadUrl = attachment.download_url || "";
         if (kind === "image" && downloadUrl) {
           return (
             <div key={`${label}-${index}`} className="flex flex-col gap-1">

@@ -9,6 +9,7 @@ const normalizeApiBaseUrl = (value = "") => String(value || "").trim().replace(/
 
 export default function CustomerChat({
   apiBaseUrl = "",
+  authenticatedAttachments = false,
   firebaseConfig = {},
   appointmentId = "",
   conversationId = "",
@@ -23,6 +24,7 @@ export default function CustomerChat({
     <CustomerChatSession
       key={JSON.stringify([Boolean(getChatToken), customerId, authSessionKey, apiBaseUrl, firebaseConfig])}
       apiBaseUrl={apiBaseUrl}
+      authenticatedAttachments={authenticatedAttachments}
       firebaseConfig={firebaseConfig}
       appointmentId={appointmentId}
       conversationId={conversationId}
@@ -37,7 +39,7 @@ export default function CustomerChat({
 }
 
 function CustomerChatSession({
-  apiBaseUrl, firebaseConfig, appointmentId, conversationId, customerId,
+  apiBaseUrl, authenticatedAttachments, firebaseConfig, appointmentId, conversationId, customerId,
   getChatToken, authSessionKey, chatType, onConversationIdChange, className
 }) {
   const [authUser, setAuthUser] = useState(null);
@@ -153,6 +155,7 @@ function CustomerChatSession({
         <CustomerConsole
           key={consoleRevision}
           authUser={authUser}
+          attachmentApiBaseUrl={authenticatedAttachments === true ? normalizedApiBaseUrl : ""}
           authReady={authReady}
           authError={authError}
           sessionRole={sessionRole}

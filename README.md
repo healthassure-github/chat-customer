@@ -60,6 +60,16 @@ account/session identifier and change it when the active account or login
 session changes. Remove the callback on logout. Keep the widget mounted once
 per page, since the package shares Firebase and API clients.
 
+### Authenticated attachments (opt-in)
+
+Pass `authenticatedAttachments={true}` only when your configured chat API
+supports authenticated attachment downloads, including archived messages.
+When enabled, files open on request using the active Firebase chat session.
+The widget does not fall back to legacy links when access is denied.
+Keep the option off until the API and historical files have been verified.
+A host Content Security Policy must allow the chat API in `connect-src`
+and `blob:` in `img-src` and `media-src` for previews.
+
 ## Build
 
 ```bash

@@ -151,6 +151,7 @@ const isNearBottom = (element, threshold = 48) => {
 
 export default function CustomerConsole({
   authUser,
+  attachmentApiBaseUrl,
   authReady,
   authError,
   sessionRole,
@@ -1281,6 +1282,12 @@ export default function CustomerConsole({
                             </p>
                           )}
                           <AttachmentList
+                            access={attachmentApiBaseUrl ? {
+                              apiBaseUrl: attachmentApiBaseUrl,
+                              authUser,
+                              conversationId: displayConversation?.id,
+                              messageId: message.id,
+                            } : null}
                             attachments={attachments}
                             className={message.body ? "mt-2" : ""}
                           />
